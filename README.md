@@ -1,17 +1,17 @@
-# 4-Day Lift — Version 4
+# Four-Day Lift — Version 5 (Adaptive)
 
-A mobile-first four-workout rotation with alternating A1/A2, B1/B2, C1/C2 and D1/D2 sessions.
+## What changed
+- Recommends the next workout based on actual recently trained muscles (soft 48-hour recovery preference), while keeping A1/A2, B1/B2, C1/C2 and D1/D2 available for manual selection.
+- Suggest Alternative on each resistance exercise, with options matched by primary muscle and prioritized by matching focus and time since last performed. Swaps are per workout session and retain their own history.
+- Skip Set on individual sets; a skipped set is not counted as a completed working set.
+- Removes Romanian deadlift/cable pull-through slot, replacing it with lying leg curl.
+- De-duplicates exercises by name within a workout, including custom exercises and substitutions.
+- Export history + backup / Import restore in Settings. Export JSON includes active sessions, full history and settings.
+- Weight/reps typing updates only storage and no longer rebuilds the exercise cards.
+- Retains all existing localStorage keys, so prior workout history is preserved on the same device/site.
 
-## V4 highlights
-- A → B → C → D rotation independent of weekday.
-- Each workout automatically alternates between Variant 1 and Variant 2.
-- Two working sets by default on resistance exercises, with an optional third set button.
-- Completed exercises automatically collapse and gray out; tap to reopen.
-- Last performance is shown by set (weight and reps) when available.
-- Text-only FORM guides retain setup, joint-position, movement and common-error cues.
-- Programming emphasizes chest/back thickness and includes high-to-low cable fly work for lower-chest emphasis.
-- Workout C uses single-leg kickback machine instead of band knee extensions.
-- Smith day ends its resistance work with Smith machine bent-over rows.
-- Notes, timers, skip, custom exercise, history and Strider finishers remain.
+## Updating
+Upload the **contents** of `workout-tracker` to the existing GitHub Pages repository. Do not delete the existing Home Screen app, clear website data, or change the website URL. After deploying, open Settings and **Export history + backup** and save the JSON to Files/iCloud Drive. Restore will replace local app data, so export first.
 
-Existing local history/settings use the same storage keys and are migrated into Variant 1 where applicable.
+## Notes
+Recommendations are training heuristics, not medical advice. They rely on the muscle groups recorded in workout history and can be overridden. Old workout records may have less detail than V5 records.

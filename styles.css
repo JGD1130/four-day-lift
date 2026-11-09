@@ -420,3 +420,14 @@ dialog { width: min(calc(100% - 28px), 480px); padding: 0; border: 1px solid var
 .previous-performance strong{color:var(--text);font-size:.7rem;text-transform:uppercase;letter-spacing:.05em}
 .add-third-set{width:100%;margin-top:10px;padding:11px;border:1px dashed var(--border);border-radius:12px;background:transparent;color:var(--accent);font-weight:800}
 .form-visual[hidden]{display:none!important}
+
+/* V5: alternatives, individual skipped sets, and backup controls */
+.alternative-button,.skip-set-button,.alternative-choice{border:1px solid var(--border,#46546b);background:transparent;color:inherit;border-radius:9px;padding:8px 10px;font:inherit;cursor:pointer}
+.alternative-button{margin:6px 8px 12px 0;font-size:.82rem}
+.alternative-panel{display:grid;gap:8px;padding:12px;margin:10px 0;background:rgba(120,145,180,.10);border-radius:12px}
+.alternative-choice{text-align:left;font-size:.86rem}
+.skip-set-button{font-size:.7rem;padding:5px;grid-column:1/-1;justify-self:end}
+.set-row.set-skipped{opacity:.42}
+.set-row.set-skipped input{pointer-events:none}
+.backup-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}
+.set-input{font-size:16px}
