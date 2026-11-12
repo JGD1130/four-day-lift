@@ -38,12 +38,25 @@
 
         <section id="recommendationCard" class="recommendation-card" aria-label="Workout recommendation">
           <div class="recommendation-copy">
-            <span class="eyebrow">SMART ROTATION</span>
+            <span class="eyebrow">HISTORY-AWARE ROTATION</span>
             <strong id="recommendationTitle">Recommended next: Workout A</strong>
             <small id="recommendationDetail"></small>
           </div>
           <button id="recommendationButton" class="secondary-button" type="button">Open Workout A</button>
           <div id="muscleStatus" class="muscle-status" aria-label="Last trained status"></div>
+        </section>
+
+        <section class="smart-coach-card" aria-label="V6 Smart Coach">
+          <div class="eyebrow">V6 · SMART COACH</div>
+          <h3>Build today's workout from your history</h3>
+          <p class="compact muted">Uses actual completed sets, recent muscle coverage, and your expected return. All recommendations run on your phone.</p>
+          <div class="smart-fields">
+            <label>When will you train again?<select id="nextVisitSelect"><option value="tomorrow">Tomorrow</option><option value="few" selected>In 2–3 days</option><option value="unknown">Not sure</option></select></label>
+            <label>Time available<select id="durationSelect"><option value="40">About 40 minutes</option><option value="60" selected>About 60 minutes</option><option value="75">About 75 minutes</option></select></label>
+          </div>
+          <button id="generateSmartButton" type="button" class="primary-button smart-generate">Generate / Refresh Smart Workout</button>
+          <p id="smartExplanation" class="smart-explanation" aria-live="polite"></p>
+          <p class="compact muted">Prefer a familiar workout? Use the A/B/C/D buttons below. Review and substitute any Smart exercise before starting.</p>
         </section>
 
         <nav id="dayTabs" class="day-tabs" aria-label="Workout rotation"></nav>
@@ -61,6 +74,8 @@
         <div id="exerciseList" class="exercise-list"></div>
 
         <button id="addExerciseButton" class="secondary-button add-exercise" type="button">+ Add an exercise</button>
+
+        <section class="effort-card"><label for="workoutEffort"><strong>Workout effort</strong></label><select id="workoutEffort"><option value="easy">Too easy</option><option value="good" selected>Challenging but manageable</option><option value="hard">Too difficult</option></select></section>
 
         <section class="notes-card"><label for="notesField"><strong>Workout Notes</strong><small>Saved automatically for this workout</small></label><textarea id="notesField" rows="4" placeholder="How did the workout feel? Changes, pain, substitutions, PRs..."></textarea></section>
 

@@ -8,7 +8,7 @@ const STORAGE_KEYS = {
 
 const LEGACY_TO_ROTATION = { monday:'a1', tuesday:'b1', thursday:'c1', saturday:'d1', a:'a1', b:'b1', c:'c1', d:'d1' };
 const ROTATION = ['a','b','c','d'];
-const BACKUP_VERSION = 5;
+const BACKUP_VERSION = 6;
 
 const FORM_GUIDES = {
   pecFly: guide('Pec Deck / Cable Fly','fly',['Set the handles so your upper arms start slightly behind your torso.','Keep your chest tall and shoulder blades gently set.','Bring the arms together in a smooth arc; do not turn it into a press.'],['Shoulders rolling forward','Overstretching at the back','Bending and straightening the elbows during the rep']),
@@ -169,6 +169,94 @@ function allSessionExercises(w,session){const seen=new Set();return [...w.exerci
 function exerciseLastUsed(id){for(const h of state.history){if(h.exercises?.[id]?.sets?.some(s=>s.done))return h.finishedAt||h.date;}return null;}
 function alternativeCandidates(exercise,session,w){const primary=primaryMuscle(exercise),current=allSessionExercises(w,session),used=new Set(current.filter(e=>e.id!==exercise.id).map(e=>e.name.toLowerCase()));const pool=[...WORKOUTS.flatMap(x=>x.exercises),...EXERCISE_LIBRARY];const unique=new Map();pool.forEach(e=>{if(e.type==='cardio'||e.id===exercise.id||e.name.toLowerCase()===exercise.name.toLowerCase()||used.has(e.name.toLowerCase())||primaryMuscle(e)!==primary||/romanian deadlift|\brdl\b/i.test(e.name))return;if(!unique.has(e.name.toLowerCase()))unique.set(e.name.toLowerCase(),e);});return [...unique.values()].sort((a,b)=>{const aMatch=a.focus===exercise.focus?0:1,bMatch=b.focus===exercise.focus?0:1;return aMatch-bMatch || (new Date(exerciseLastUsed(a.id)||0)-new Date(exerciseLastUsed(b.id)||0));}).slice(0,4);}
 
+// The Smart workout is a session snapshot, not a permanent replacement for the A/B/C/D templates.
+// All calculations are local and deterministic; no cloud connection or AI key is needed.
+const MUSCLE_GROUPS=['Chest','Back','Shoulders','Biceps','Triceps','Traps','Lower Body','Core'];
+const SMART_TEMPLATE={id:'smart',base:'smart',variant:1,short:'SMART',title:'History-guided workout',muscles:MUSCLE_GROUPS,exercises:[]};
+WORKOUTS.push(SMART_TEMPLATE);
+function smartOptions(){return {nextVisit:'few',duration:'60',mode:'auto',...(state.settings.smartOptions||{})};}
+function hoursSince(value){const t=new Date(value).getTime();return Number.isFinite(t)?Math.max(0,(Date.now()-t)/3600000):Infinity;}
+function trainingExposure(){
+  const data=Object.fromEntries(MUSCLE_GROUPS.map(m=>[m,{last:Infinity,sets7:0,sets14:0,weighted7:0}]));
+  for(const entry of state.history){
+    const age=hoursSince(entry.finishedAt||entry.date);if(age>336)continue;
+    const catalog=entry.exerciseCatalog||getWorkout(entry.workoutId,false)?.exercises||[];
+    let sawCompleted=false;
+    for(const e of catalog){
+      const completed=entry.exercises?.[e.id]?.sets?.filter(x=>x.done&&!x.skipped).length||0;
+      if(!completed)continue;sawCompleted=true;
+      const muscles=e.muscles?.length?e.muscles:categoryToMuscles(e.focus||'');
+      muscles.forEach((m,i)=>{if(!data[m])return;const factor=i===0?1:0.4;data[m].last=Math.min(data[m].last,age);data[m].sets14+=completed*factor;if(age<168){data[m].sets7+=completed*factor;data[m].weighted7+=completed*factor*Math.exp(-age/120);}});
+    }
+    // Older backups may have completed sets but no exercise catalog.
+    if(!sawCompleted){const muscles=entry.musclesTrained||inferMusclesFromHistory(entry);for(const m of muscles){if(!data[m])continue;data[m].last=Math.min(data[m].last,age);data[m].sets14+=2;if(age<168){data[m].sets7+=2;data[m].weighted7+=2*Math.exp(-age/120);}}}
+  }
+  return data;
+}
+function planMusclePriority(group,exposure,opts){
+  const d=exposure[group],age=d.last,base=age===Infinity?8:Math.min(8,age/24);
+  const recent=age<24?10:age<40?6:age<48?3:0;
+  const undertrained=Math.max(0,6-d.sets7)*0.6;
+  const lastSession=state.history[0];const hardRecently=lastSession?.effort==='hard'&&hoursSince(lastSession.finishedAt||lastSession.date)<48&&(lastSession.musclesTrained||inferMusclesFromHistory(lastSession)).includes(group);
+  const focus=(group==='Chest'||group==='Back')?1.5:0;
+  const coverage=opts.nextVisit==='tomorrow'?-0.2:opts.nextVisit==='unknown'?1.4:0.7;
+  return base+undertrained+focus+coverage-recent-(hardRecently?2:0);
+}
+function pickExercise(group,used,anchorMode){
+  const pool=[...WORKOUTS.filter(w=>w.id!=='smart').flatMap(w=>w.exercises),...EXERCISE_LIBRARY];
+  const unique=new Map();
+  pool.forEach(e=>{if(e.type==='cardio'||/romanian deadlift|\brdl\b/i.test(e.name)||primaryMuscle(e)!==group||unique.has(e.name.toLowerCase()))return;unique.set(e.name.toLowerCase(),e);});
+  const ranked=[...unique.values()].filter(e=>!used.has(e.name.toLowerCase())).map(e=>{
+    const age=hoursSince(exerciseLastUsed(e.id));const last=findPreviousExercise(e.id);
+    const preference=state.settings.exercisePreferences?.[e.id]||0;
+    const stability=anchorMode&&last?5:0;
+    return {e,score:(age===Infinity?3:Math.min(age/72,4))+preference*2+stability};
+  }).sort((a,b)=>b.score-a.score||a.e.name.localeCompare(b.e.name));
+  return ranked[0]?.e||null;
+}
+function buildSmartPlan(opts=smartOptions()){
+  const exposure=trainingExposure();const duration=Number(opts.duration)||60;
+  const count=duration<=40?7:duration<=60?9:11;
+  const ranked=MUSCLE_GROUPS.filter(x=>x!=='Core').map(m=>({m,score:planMusclePriority(m,exposure,opts)})).sort((a,b)=>b.score-a.score);
+  // Tomorrow = focus on two complementary groups. Longer gaps = distribute across more groups.
+  const active=opts.nextVisit==='tomorrow'?ranked.slice(0,3):opts.nextVisit==='unknown'?ranked.slice(0,6):ranked.slice(0,5);
+  const chosen=[],used=new Set();const add=(group,anchor)=>{const e=pickExercise(group,used,anchor);if(!e)return false;chosen.push({...e,sets:e.type==='cardio'?1:2});used.add(e.name.toLowerCase());return true;};
+  // Guarantee at least one lower-body exercise for multi-day/unknown gaps, if appropriate to recent exposure.
+  if(opts.nextVisit!=='tomorrow'&&exposure['Lower Body'].last>=36)add('Lower Body',true);
+  for(const item of active)add(item.m,true);
+  for(const item of active){if(chosen.length>=count-2)break;add(item.m,false);}
+  for(const item of ranked){if(chosen.length>=count-2)break;add(item.m,false);}
+  if(chosen.length<count-1)add('Core',false);
+  if(chosen.length<count)chosen.push(cardio('smart-strider'));
+  const unique=chosen.filter((e,i,arr)=>arr.findIndex(x=>x.name.toLowerCase()===e.name.toLowerCase())===i);
+  const explanation=active.map(x=>`${x.m}: ${exposure[x.m].last===Infinity?'no recent record':Math.round(exposure[x.m].last/24)+'d since training'}`).join(' · ');
+  return {id:'smart',date:localDateKey(),createdAt:new Date().toISOString(),nextVisit:opts.nextVisit,duration:opts.duration,exercises:unique,explanation,focus:active.map(x=>x.m)};
+}
+function restoreSmartPlan(){const plan=state.settings.smartPlan;if(plan?.exercises?.length)SMART_TEMPLATE.exercises=plan.exercises;}
+function saveSmartOptions(){state.settings.smartOptions={nextVisit:els.nextVisitSelect.value,duration:els.durationSelect.value};saveSettings();}
+function generateSmartWorkout(force=false){
+  saveSmartOptions();const existing=state.settings.smartPlan;
+  if(!force&&existing?.date===localDateKey()&&existing.exercises?.length){state.selectedDay='smart';restoreSmartPlan();renderDayTabs();renderWorkout();renderRecommendation();return;}
+  const current=state.sessions[`${localDateKey()}:smart`];
+  if(current&&Object.values(current.exercises||{}).some(d=>d.sets?.some(x=>x.done||x.reps))){
+    confirmAction('Replace current Smart workout?','You have already entered sets for this Smart workout. Regenerating will discard its unsaved session. Export a backup first if needed.',()=>{delete state.sessions[`${localDateKey()}:smart`];saveJSON(STORAGE_KEYS.sessions,state.sessions);generateSmartWorkout(true);});return;
+  }
+  if(current){delete state.sessions[`${localDateKey()}:smart`];saveJSON(STORAGE_KEYS.sessions,state.sessions);}
+  const plan=buildSmartPlan();state.settings.smartPlan=plan;SMART_TEMPLATE.exercises=plan.exercises;
+  state.selectedDay='smart';saveSettings();renderDayTabs();renderWorkout();renderRecommendation();showToast('Smart workout ready — review and adjust');
+}
+function smartProgression(exercise){
+  if(exercise.type==='cardio')return '';
+  const last=findPreviousExercise(exercise.id);if(!last)return 'New exercise: choose a comfortable starting weight.';
+  const sets=(last.sets||[]).filter(x=>x.done&&!x.skipped);if(!sets.length)return '';
+  const target=(exercise.reps||'').match(/(\d+)[–-](\d+)/);if(!target)return 'Use last session as your baseline.';
+  const high=Number(target[2]),low=Number(target[1]);const reps=sets.map(x=>Number(x.reps));
+  if(sets.length>=2&&reps.every(x=>x>=high))return `Both sets reached ${high}+ reps. Consider a small weight increase if form and effort felt good.`;
+  if(reps.some(x=>x<low))return 'Below target on a completed set. Keep the weight or reduce slightly if needed.';
+  return 'Stay with this weight and aim to add a rep with good control.';
+}
+function smartPostWorkoutFeedback(){return els.workoutEffort?.value||'good';}
+
 const state = {
   sessions: loadJSON(STORAGE_KEYS.sessions, {}),
   history: loadJSON(STORAGE_KEYS.history, []),
@@ -182,8 +270,8 @@ const els={};
 document.addEventListener('DOMContentLoaded',init);
 
 function init(){
-  migrateV2Data();
-  state.selectedDay=getSuggestedWorkoutId();
+  migrateV2Data();restoreSmartPlan();
+  state.selectedDay=state.settings.smartPlan?.date===localDateKey()?'smart':getSuggestedWorkoutId();
   cacheElements(); applySavedCustomExercises(); bindNavigation(); bindGlobalActions();
   renderDayTabs(); renderWorkout(); renderHistory(); renderSettings(); renderRecommendation();
   setupInstallHandling(); registerServiceWorker();
@@ -206,7 +294,7 @@ function migrateV2Data(){
 }
 
 function cacheElements(){[
-  'workoutView','historyView','settingsView','todayLabel','workoutHeading','dayTabs','exerciseList','progressText','progressBar','finishWorkoutButton','resetDayButton','historyList','clearHistoryButton','unitSelect','soundToggle','prefillToggle','eraseAllButton','timerDock','timerToggle','timerLabel','timerDisplay','timerReset','installButton','installDialog','installDialogContent','confirmDialog','confirmTitle','confirmMessage','confirmActionButton','exerciseTemplate','workoutTimerDisplay','workoutTimerToggle','workoutTimerFinish','notesField','addExerciseButton','addExerciseDialog','customName','customSets','customReps','customCategory','customNote','saveCustomDay','addExerciseConfirm','recommendationCard','recommendationTitle','recommendationDetail','recommendationButton','muscleStatus','formDialog','formTitle','formVisual','formTargets','formJoints','formCues','formAvoid','exportBackupButton','importBackupButton','importBackupFile'
+  'workoutView','historyView','settingsView','todayLabel','workoutHeading','dayTabs','exerciseList','progressText','progressBar','finishWorkoutButton','resetDayButton','historyList','clearHistoryButton','unitSelect','soundToggle','prefillToggle','eraseAllButton','timerDock','timerToggle','timerLabel','timerDisplay','timerReset','installButton','installDialog','installDialogContent','confirmDialog','confirmTitle','confirmMessage','confirmActionButton','exerciseTemplate','workoutTimerDisplay','workoutTimerToggle','workoutTimerFinish','notesField','addExerciseButton','addExerciseDialog','customName','customSets','customReps','customCategory','customNote','saveCustomDay','addExerciseConfirm','recommendationCard','recommendationTitle','recommendationDetail','recommendationButton','muscleStatus','formDialog','formTitle','formVisual','formTargets','formJoints','formCues','formAvoid','exportBackupButton','importBackupButton','importBackupFile','nextVisitSelect','durationSelect','generateSmartButton','smartExplanation','workoutEffort'
 ].forEach(id=>els[id]=document.getElementById(id));}
 
 function bindNavigation(){document.querySelectorAll('.nav-button').forEach(btn=>btn.addEventListener('click',()=>{const target=btn.dataset.view;document.querySelectorAll('.nav-button').forEach(x=>x.classList.toggle('active',x===btn));document.querySelectorAll('.view').forEach(v=>v.classList.toggle('active',v.id===target));if(target==='historyView')renderHistory();window.scrollTo({top:0,behavior:'smooth'});}));}
@@ -216,11 +304,13 @@ function bindGlobalActions(){
   els.finishWorkoutButton.addEventListener('click',finishWorkout); els.workoutTimerToggle.addEventListener('click',toggleWorkoutTimer); els.workoutTimerFinish.addEventListener('click',finishWorkout);
   els.addExerciseButton.addEventListener('click',()=>els.addExerciseDialog.showModal()); els.addExerciseConfirm.addEventListener('click',addCustomExercise); els.notesField.addEventListener('input',saveNotes);
   els.recommendationButton.addEventListener('click',()=>{state.selectedDay=getSuggestedWorkoutId();renderDayTabs();renderWorkout();window.scrollTo({top:0,behavior:'smooth'});});
+  els.generateSmartButton.addEventListener('click',()=>generateSmartWorkout(true));
+  els.nextVisitSelect.addEventListener('change',saveSmartOptions);els.durationSelect.addEventListener('change',saveSmartOptions);
   els.exportBackupButton.addEventListener('click',exportBackup);
   els.importBackupButton.addEventListener('click',()=>els.importBackupFile.click());
   els.importBackupFile.addEventListener('change',importBackup);
   els.clearHistoryButton.addEventListener('click',()=>confirmAction('Clear workout history?','Your completed workout history will be permanently removed from this device.',()=>{state.history=[];saveJSON(STORAGE_KEYS.history,state.history);renderHistory();renderRecommendation();}));
-  els.eraseAllButton.addEventListener('click',()=>confirmAction('Erase all app data?','This removes all active sessions, workout history, and preferences stored on this device.',()=>{Object.values(STORAGE_KEYS).forEach(k=>localStorage.removeItem(k));state.sessions={};state.history=[];state.settings={unit:'lb',sound:true,prefill:true,customByDay:{}};state.selectedDay='a1';renderDayTabs();renderWorkout();renderHistory();renderSettings();renderRecommendation();}));
+  els.eraseAllButton.addEventListener('click',()=>confirmAction('Erase all app data?','This removes all active sessions, workout history, and preferences stored on this device.',()=>{Object.values(STORAGE_KEYS).forEach(k=>localStorage.removeItem(k));state.sessions={};state.history=[];state.settings={unit:'lb',sound:true,prefill:true,customByDay:{}};state.selectedDay='a1';SMART_TEMPLATE.exercises=[];renderDayTabs();renderWorkout();renderHistory();renderSettings();renderRecommendation();}));
   els.unitSelect.addEventListener('change',()=>{state.settings.unit=els.unitSelect.value;saveSettings();renderWorkout();});
   els.soundToggle.addEventListener('change',()=>{state.settings.sound=els.soundToggle.checked;saveSettings();}); els.prefillToggle.addEventListener('change',()=>{state.settings.prefill=els.prefillToggle.checked;saveSettings();});
   document.querySelectorAll('.timer-preset').forEach(btn=>btn.addEventListener('click',()=>setTimerPreset(Number(btn.dataset.seconds)))); els.timerToggle.addEventListener('click',toggleTimer); els.timerReset.addEventListener('click',resetTimer);
@@ -228,13 +318,16 @@ function bindGlobalActions(){
 
 function applySavedCustomExercises(){const saved=state.settings.customByDay||{};WORKOUTS.forEach(w=>(saved[w.id]||[]).forEach(item=>{if(!w.exercises.some(exercise=>exercise.id===item.id))w.exercises.push(item);}));}
 
-function renderDayTabs(){els.dayTabs.replaceChildren();ROTATION.forEach(base=>{const w=getWorkout(nextVariantForBase(base));const btn=document.createElement('button');btn.type='button';btn.className=`day-tab${getWorkout(state.selectedDay).base===base?' active':''}`;btn.innerHTML=`Workout ${base.toUpperCase()}<span>Next: ${w.short}</span>`;btn.addEventListener('click',()=>{state.selectedDay=nextVariantForBase(base);renderDayTabs();renderWorkout();window.scrollTo({top:0,behavior:'smooth'});});els.dayTabs.append(btn);});}
+function renderDayTabs(){els.dayTabs.replaceChildren();if(state.settings.smartPlan?.date===localDateKey()){const smart=document.createElement('button');smart.type='button';smart.className=`day-tab${state.selectedDay==='smart'?' active':''}`;smart.innerHTML='Smart<span>Today’s plan</span>';smart.addEventListener('click',()=>{state.selectedDay='smart';renderDayTabs();renderWorkout();});els.dayTabs.append(smart);}ROTATION.forEach(base=>{const w=getWorkout(nextVariantForBase(base));const btn=document.createElement('button');btn.type='button';btn.className=`day-tab${getWorkout(state.selectedDay).base===base?' active':''}`;btn.innerHTML=`Workout ${base.toUpperCase()}<span>Next: ${w.short}</span>`;btn.addEventListener('click',()=>{state.selectedDay=nextVariantForBase(base);renderDayTabs();renderWorkout();window.scrollTo({top:0,behavior:'smooth'});});els.dayTabs.append(btn);});}
 
 function renderRecommendation(){
+  const opts=smartOptions();els.nextVisitSelect.value=opts.nextVisit;els.durationSelect.value=opts.duration;
+  const exposure=trainingExposure();const top=MUSCLE_GROUPS.filter(x=>x!=='Core').map(m=>({m,score:planMusclePriority(m,exposure,opts)})).sort((a,b)=>b.score-a.score).slice(0,3);
+  els.smartExplanation.textContent=state.selectedDay==='smart'&&state.settings.smartPlan?.explanation?"Today's plan: "+state.settings.smartPlan.explanation:'Priority now: '+top.map(x=>x.m).join(', ')+'. Adjust the next-visit question, then generate a workout.';
   const suggested=getWorkout(getSuggestedWorkoutId()),last=getLastRotationWorkout();
-  els.recommendationTitle.textContent=`Recommended next: Workout ${suggested.short}`;
+  els.recommendationTitle.textContent='Smart Coach — training-history recommendations';
   els.recommendationDetail.textContent=last?`Last completed: Workout ${getWorkout(last.workoutId).short} · ${formatHistoryDate(last.finishedAt)}`:'Recommendations consider recent muscle groups; you can always choose another workout.';
-  els.recommendationButton.textContent=`Open Workout ${suggested.short}`;
+  els.recommendationButton.textContent=`Use classic Workout ${suggested.short}`;
   const groups=['Chest','Back','Shoulders','Biceps','Triceps','Traps','Lower Body','Core'];els.muscleStatus.replaceChildren();
   groups.forEach(group=>{const lastDate=findLastMuscleDate(group),chip=document.createElement('div');chip.className='muscle-chip';chip.innerHTML=`<strong>${group}</strong><span>${lastDate?timeAgo(lastDate):'Not logged'}</span>`;els.muscleStatus.append(chip);});
 }
@@ -267,6 +360,7 @@ function renderExerciseCard(workout,session,exercise,index){
   if(exercise.type!=='cardio'){const alt=document.createElement('button');alt.type='button';alt.className='alternative-button';alt.textContent='Suggest alternative';alt.addEventListener('click',()=>showAlternatives(workout,session,exercise,body));body.insertBefore(alt,cue);}
   if(exercise.form){const formButton=document.createElement('button');formButton.className='form-button';formButton.type='button';formButton.textContent='FORM';formButton.addEventListener('click',e=>{e.stopPropagation();openFormGuide(exercise.form);});body.insertBefore(formButton,cue);}
   const prev=exerciseState.previousSets?.length?exerciseState.previousSets:findPreviousExercise(exercise.id)?.sets;
+  if(state.selectedDay==='smart'&&exercise.type!=='cardio'){const tip=document.createElement('p');tip.className='smart-tip';tip.textContent=smartProgression(exercise);body.insertBefore(tip,body.querySelector('.set-header'));}
   if(prev?.length && exercise.type!=='cardio'){const p=document.createElement('div');p.className='previous-performance';p.innerHTML=`<strong>Last time</strong><span>${prev.slice(0,3).map((x,i)=>`S${i+1}: ${escapeHTML(x.weight||'—')} ${state.settings.unit} × ${escapeHTML(x.reps||'—')}`).join(' · ')}</span>`;body.insertBefore(p,body.querySelector('.set-header'));}
   const completed=exerciseState.sets.length>0&&exerciseState.sets.every(x=>x.done||x.skipped);
   card.classList.toggle('complete',completed);
@@ -333,7 +427,7 @@ function showAlternatives(w,session,exercise,body){
     const base=[...w.exercises,...(session.customExercises||[])].find(e=>e.id===exercise.id)||[...w.exercises,...(session.customExercises||[])].find(e=>session.replacements?.[e.id]?.id===exercise.id);
     if(!base)return;session.replacements=session.replacements||{};session.replacements[base.id]=choice;
     ensureExerciseState(session,choice);const previous=state.settings.prefill?findPreviousExercise(choice.id):null;if(previous&&!session.exercises[choice.id].previousSets){session.exercises[choice.id].previousSets=previous.sets;}
-    saveJSON(STORAGE_KEYS.sessions,state.sessions);renderWorkout();showToast('Swapped to '+choice.name);
+    state.settings.exercisePreferences=state.settings.exercisePreferences||{};state.settings.exercisePreferences[exercise.id]=(state.settings.exercisePreferences[exercise.id]||0)-1;state.settings.exercisePreferences[choice.id]=(state.settings.exercisePreferences[choice.id]||0)+1;saveSettings();saveJSON(STORAGE_KEYS.sessions,state.sessions);renderWorkout();showToast('Swapped to '+choice.name);
   });panel.append(btn);});body.insertBefore(panel,body.querySelector('.set-header'));
 }
 function ensureExerciseState(session,exercise){if(!session.exercises[exercise.id])session.exercises[exercise.id]={sets:Array.from({length:exercise.sets},()=>({weight:'',reps:'',done:false})),skipped:false};else if(session.exercises[exercise.id].sets.length<exercise.sets){while(session.exercises[exercise.id].sets.length<exercise.sets)session.exercises[exercise.id].sets.push({weight:'',reps:'',done:false});}}
@@ -343,7 +437,7 @@ function updateProgress(){const w=getWorkout(state.selectedDay),session=getOrCre
 function finishWorkout(){
   const w=getWorkout(state.selectedDay),dateKey=localDateKey(),sessionKey=`${dateKey}:${w.id}`,session=state.sessions[sessionKey];if(!session)return;const all=allSessionExercises(w,session);let completedSets=0,totalSets=0;const skipped=[],muscles=new Set();
   all.forEach(exercise=>{ensureExerciseState(session,exercise);const d=session.exercises[exercise.id];if(d.skipped){skipped.push(exercise.name);return;}totalSets+=d.sets.filter(s=>!s.skipped).length;const has=d.sets.some(s=>s.done&&!s.skipped);completedSets+=d.sets.filter(x=>x.done&&!x.skipped).length;if(has)(exercise.muscles||categoryToMuscles(exercise.focus)).forEach(m=>muscles.add(m));});
-  if(!completedSets&&!session.notes)return;stopWorkoutTimer();const duration=getWorkoutElapsed(session);state.history.unshift({id:`${Date.now()}-${w.id}`,date:dateKey,finishedAt:new Date().toISOString(),workoutId:w.id,workoutTitle:`Workout ${w.short} — ${w.title}`,completedSets,totalSets,unit:state.settings.unit,exercises:JSON.parse(JSON.stringify(session.exercises)),customExercises:session.customExercises||[],replacements:session.replacements||{},exerciseCatalog:all.map(e=>({id:e.id,name:e.name,type:e.type||'lift',muscles:e.muscles})),skipped,notes:session.notes||'',duration,musclesTrained:[...muscles]});saveJSON(STORAGE_KEYS.history,state.history);delete state.sessions[sessionKey];saveJSON(STORAGE_KEYS.sessions,state.sessions);renderHistory();renderRecommendation();state.selectedDay=getSuggestedWorkoutId();renderDayTabs();renderWorkout();showToast(`Workout ${w.short} saved — next is Workout ${getWorkout(state.selectedDay).short}`);
+  if(!completedSets&&!session.notes)return;stopWorkoutTimer();const duration=getWorkoutElapsed(session);state.history.unshift({id:`${Date.now()}-${w.id}`,date:dateKey,finishedAt:new Date().toISOString(),workoutId:w.id,workoutTitle:`Workout ${w.short} — ${w.title}`,completedSets,totalSets,unit:state.settings.unit,exercises:JSON.parse(JSON.stringify(session.exercises)),customExercises:session.customExercises||[],replacements:session.replacements||{},exerciseCatalog:all.map(e=>({id:e.id,name:e.name,type:e.type||'lift',muscles:e.muscles})),skipped,notes:session.notes||'',duration,musclesTrained:[...muscles],effort:smartPostWorkoutFeedback(),smartPlan:w.id==='smart'?{nextVisit:smartOptions().nextVisit,focus:state.settings.smartPlan?.focus}:null});saveJSON(STORAGE_KEYS.history,state.history);delete state.sessions[sessionKey];saveJSON(STORAGE_KEYS.sessions,state.sessions);renderHistory();if(w.id==='smart'){state.settings.smartPlan=null;saveSettings();}state.selectedDay=getSuggestedWorkoutId();renderRecommendation();renderDayTabs();renderWorkout();showToast(`Workout ${w.short} saved — next is Workout ${getWorkout(state.selectedDay).short}`);
 }
 
 function resetCurrentSession(){const w=getWorkout(state.selectedDay);delete state.sessions[`${localDateKey()}:${w.id}`];saveJSON(STORAGE_KEYS.sessions,state.sessions);renderWorkout();}
@@ -360,7 +454,7 @@ function exportBackup(){
   const backup={app:'four-day-lift',version:BACKUP_VERSION,exportedAt:new Date().toISOString(),storage:{sessions:state.sessions,history:state.history,settings:state.settings}};
   const blob=new Blob([JSON.stringify(backup,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=`four-day-lift-backup-${localDateKey()}.json`;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),15000);showToast('Backup ready to save');
 }
-async function importBackup(){const file=els.importBackupFile.files?.[0];els.importBackupFile.value='';if(!file)return;try{const backup=JSON.parse(await file.text());if(backup.app!=='four-day-lift'||!backup.storage||!Array.isArray(backup.storage.history)||typeof backup.storage.sessions!=='object'||typeof backup.storage.settings!=='object')throw Error('Not a valid Four-Day Lift backup');confirmAction('Restore workout backup?',`This replaces the ${state.history.length} completed workouts and current sessions on this device with the backup (${backup.storage.history.length} workouts). Export a backup first if you want to keep current data.`,()=>{state.sessions=backup.storage.sessions||{};state.history=backup.storage.history||[];state.settings=backup.storage.settings||{};saveJSON(STORAGE_KEYS.sessions,state.sessions);saveJSON(STORAGE_KEYS.history,state.history);saveSettings();migrateV2Data();state.selectedDay=getSuggestedWorkoutId();renderDayTabs();renderWorkout();renderHistory();renderSettings();renderRecommendation();showToast('Backup restored');});}catch(e){showToast('Import failed: '+e.message);}}
+async function importBackup(){const file=els.importBackupFile.files?.[0];els.importBackupFile.value='';if(!file)return;try{const backup=JSON.parse(await file.text());if(backup.app!=='four-day-lift'||!backup.storage||!Array.isArray(backup.storage.history)||typeof backup.storage.sessions!=='object'||typeof backup.storage.settings!=='object')throw Error('Not a valid Four-Day Lift backup');confirmAction('Restore workout backup?',`This replaces the ${state.history.length} completed workouts and current sessions on this device with the backup (${backup.storage.history.length} workouts). Export a backup first if you want to keep current data.`,()=>{state.sessions=backup.storage.sessions||{};state.history=backup.storage.history||[];state.settings=backup.storage.settings||{};saveJSON(STORAGE_KEYS.sessions,state.sessions);saveJSON(STORAGE_KEYS.history,state.history);saveSettings();migrateV2Data();restoreSmartPlan();state.selectedDay=getSuggestedWorkoutId();renderDayTabs();renderWorkout();renderHistory();renderSettings();renderRecommendation();showToast('Backup restored');});}catch(e){showToast('Import failed: '+e.message);}}
 
 function renderSettings(){els.unitSelect.value=state.settings.unit;els.soundToggle.checked=!!state.settings.sound;els.prefillToggle.checked=!!state.settings.prefill;}
 function saveSettings(){saveJSON(STORAGE_KEYS.settings,state.settings);}
