@@ -440,3 +440,5 @@ dialog { width: min(calc(100% - 28px), 480px); padding: 0; border: 1px solid var
 .smart-generate{width:100%;min-height:46px}.smart-explanation{margin:12px 0;color:var(--accent);font-size:.83rem;line-height:1.45}
 .smart-tip{color:var(--success);font-size:.8rem;line-height:1.45;padding:8px 10px;border-radius:10px;background:rgba(134,239,172,.07)}
 @media(max-width:390px){.smart-fields{grid-template-columns:1fr}}
+
+.exercise-card.restricted{border-color:#b88b42}.exercise-card.restricted .sets-list{opacity:.55}.exercise-card.restricted .skip-exercise{color:#b88b42}
