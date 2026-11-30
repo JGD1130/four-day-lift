@@ -1,8 +1,8 @@
-# Four-Day Lift V6 — Smart Coach
+# Four-Day Lift V7 — Smart Coach
 
 Static, offline-capable workout tracker for GitHub Pages. Upload **the contents** of this folder to the existing repository root. Keep the existing URL and installed Home Screen app to preserve browser storage.
 
-## New in V6
+## New in V7
 - Generates a workout based on completed exercise sets in the last 14 days, muscle-group exposure, and your expected next visit (tomorrow / 2–3 days / unknown).
 - Duration choice: about 40 / 60 / 75 minutes.
 - Suggests exercise progression from prior completed sets; rotates movement choices while keeping some previously performed anchor exercises.

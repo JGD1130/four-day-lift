@@ -46,15 +46,15 @@
           <div id="muscleStatus" class="muscle-status" aria-label="Last trained status"></div>
         </section>
 
-        <section class="smart-coach-card" aria-label="V6 Smart Coach">
-          <div class="eyebrow">V6 · SMART COACH</div>
+        <section class="smart-coach-card" aria-label="V7 Smart Coach">
+          <div class="eyebrow">V7 · SMART COACH</div>
           <h3>Build today's workout from your history</h3>
           <p class="compact muted">Uses actual completed sets, recent muscle coverage, and your expected return. All recommendations run on your phone.</p>
           <div class="smart-fields">
             <label>When will you train again?<select id="nextVisitSelect"><option value="tomorrow">Tomorrow</option><option value="few" selected>In 2–3 days</option><option value="unknown">Not sure</option></select></label>
             <label>Time available<select id="durationSelect"><option value="40">About 40 minutes</option><option value="60" selected>About 60 minutes</option><option value="75">About 75 minutes</option></select></label>
           </div>
-          <button id="generateSmartButton" type="button" class="primary-button smart-generate">Generate / Refresh Smart Workout</button>
+          <details open><summary>Physical readiness</summary><label class="save-day-row"><input type="checkbox" id="footRestriction" checked> Right foot / toes — avoid aggravating movements</label><label class="save-day-row"><input type="checkbox" id="kneeRestriction" checked> Left knee — defer lower-body work</label><label class="field-label">Energy<select id="energySelect"><option value="normal">Normal</option><option value="tired">Fatigued — shorter session</option><option value="great">Great</option></select></label><div id="blockedList"></div><p class="compact muted">Restrictions persist until you change them. Review before training. <span id="learningSummary"></span></p></details><button id="generateSmartButton" type="button" class="primary-button smart-generate">Generate / Refresh Smart Workout</button>
           <p id="smartExplanation" class="smart-explanation" aria-live="polite"></p>
           <p class="compact muted">Prefer a familiar workout? Use the A/B/C/D buttons below. Review and substitute any Smart exercise before starting.</p>
         </section>
@@ -178,7 +178,7 @@
     </div>
   </div>
 
-  <dialog id="addExerciseDialog"><form method="dialog" class="dialog-card" id="customExerciseForm"><div class="dialog-heading"><h2>Add an exercise</h2><button class="icon-button" value="cancel" aria-label="Close">×</button></div><label class="field-label">Exercise name<input id="customName" required placeholder="e.g., Machine row"></label><div class="field-grid"><label class="field-label">Sets<input id="customSets" type="number" min="1" max="10" value="2"></label><label class="field-label">Rep target<input id="customReps" value="8–12"></label></div><label class="field-label">Category<select id="customCategory"><option>Chest</option><option>Back</option><option>Shoulders</option><option>Arms</option><option>Traps</option><option>Lower Body</option><option>Cardio</option><option selected>Custom</option></select></label><label class="field-label">Note<input id="customNote" placeholder="Optional cue or reminder"></label><label class="save-day-row"><input id="saveCustomDay" type="checkbox"> Save to this workout <small>(make it part of this workout going forward)</small></label><button id="addExerciseConfirm" class="primary-button" type="button">Add exercise</button></form></dialog>
+  <dialog id="addExerciseDialog"><form method="dialog" class="dialog-card" id="customExerciseForm"><div class="dialog-heading"><h2>Add an exercise</h2><button class="icon-button" value="cancel" aria-label="Close">×</button></div><label class="field-label">Exercise name<input id="customName" required placeholder="e.g., Machine row"></label><div class="field-grid"><label class="field-label">Sets<input id="customSets" type="number" min="1" max="10" value="2"></label><label class="field-label">Rep target<input id="customReps" value="8–12"></label></div><label class="field-label">Category<select id="customCategory"><option>Chest</option><option>Back</option><option>Shoulders</option><option>Biceps</option><option>Triceps</option><option>Core</option><option>Traps</option><option>Lower Body</option><option>Cardio</option><option selected>Custom</option></select></label><label class="field-label">Note<input id="customNote" placeholder="Optional cue or reminder"></label><label class="save-day-row"><input id="saveCustomDay" type="checkbox"> Save to this workout <small>(make it part of this workout going forward)</small></label><button id="addExerciseConfirm" class="primary-button" type="button">Add exercise</button></form></dialog>
 
   <dialog id="formDialog">
     <form method="dialog" class="dialog-card form-dialog-card">
