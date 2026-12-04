@@ -1,4 +1,4 @@
-const CACHE = 'four-day-lift-v7.3';
+const CACHE = 'four-day-lift-v8';
 const ASSETS = [
   './',
   './index.html',
